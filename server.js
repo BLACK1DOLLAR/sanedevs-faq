@@ -31,7 +31,7 @@ export function createApp(deps = {}) {
     try {
       return cacheKey(question, {
         kbHash: rag.getIndex().kbHash,
-        model: process.env.GEN_MODEL || 'gemini-3.1-flash-lite',
+        model: process.env.GEN_MODEL || 'qwen/qwen4-35b-a3b',
         minSim: thresholdFor(false),
       });
     } catch {
@@ -113,7 +113,7 @@ export function createApp(deps = {}) {
       return res.json(body);
     };
 
-    // 1. Prompt injection: clear override attempts stop here, before any Gemini call.
+    // 1. Prompt injection: clear override attempts stop here, before any model call.
     const inj = classifyInjection(question);
     if (inj.level === 'block') {
       console.warn(`[guard] blocked injection attempt (${inj.rule})`); // rule name only, never the visitor's text
@@ -142,7 +142,7 @@ export function createApp(deps = {}) {
     const busy = () => res.status(503).json({ answer: BUSY_TEXT, refused: false, sources: [] });
     const refuse = (maxSim, reason) => send({ answer: REFUSAL_TEXT, sources: [], refused: true }, maxSim, reason);
 
-    // 2. Free off-topic pre-filter: no word in common with the KB means no Gemini call at all.
+    // 2. Free off-topic pre-filter: no word in common with the KB means no model call at all.
     if (!onTopic(question)) return refuseFree('off-topic');
 
     let r;

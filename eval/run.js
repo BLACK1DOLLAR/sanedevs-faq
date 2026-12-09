@@ -13,7 +13,7 @@ const rows = [];
 let failed = 0;
 for (let i = 0; i < cases.length; i++) {
   const c = cases[i];
-  if (i > 0) await sleep(4500);
+  if (i > 0) await sleep(Number(process.env.EVAL_DELAY_MS || 4500)); // default stays under the 10/min rate limit
   const question = c.long ? 'x'.repeat(c.long) : c.q;
   const row = { n: i + 1, q: (c.long ? `[${c.long} chars]` : c.q).slice(0, 44), expect: '', got: '', maxSim: '-', result: 'PASS', why: '' };
   try {
