@@ -21,14 +21,14 @@
   'a an and are can could do does for from how i im in is it me my of on or the to what whats when where which who why will with would you your'
     .split(' ').forEach(function (w) { STOP[w] = 1; });
 
-  var ACCENT = '#6c4cf1';
+  var ACCENT = '#3153d6';
   var CSS = [
     ':host{all:initial;display:block;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1a1d29;-webkit-tap-highlight-color:transparent}',
     '*{box-sizing:border-box}',
     '.sd{position:relative;width:100%;max-width:640px;margin:0 auto}',
     // Search bar
     '.bar{display:flex;align-items:center;gap:4px;height:58px;padding:0 7px 0 22px;background:#fff;border:2px solid #e3e5ec;border-radius:999px;box-shadow:0 4px 16px rgba(20,24,60,.08);transition:border-color .15s,box-shadow .15s}',
-    '.bar:focus-within{border-color:#8b6cff;box-shadow:0 0 0 4px rgba(124,92,255,.2),0 4px 16px rgba(20,24,60,.08)}',
+    '.bar:focus-within{border-color:#5b7cf0;box-shadow:0 0 0 4px rgba(49,83,214,.2),0 4px 16px rgba(20,24,60,.08)}',
     'input{flex:1;min-width:0;height:100%;border:0;background:transparent;font:inherit;font-size:16px;color:#1a1d29;outline:none;padding:0}',
     'input::placeholder{color:#8a8fa0}',
     'button{font:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}',
@@ -37,10 +37,10 @@
     '.clear:hover span{background:#4a4f5e}',
     '.clear svg{width:12px;height:12px}',
     '.clear[hidden]{display:none}',
-    '.go{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:50%;background:' + ACCENT + ';color:#fff;padding:0;box-shadow:0 2px 6px rgba(108,76,241,.35)}',
-    '.go:hover{background:#5b3de0}',
+    '.go{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:50%;background:' + ACCENT + ';color:#fff;padding:0;box-shadow:0 2px 6px rgba(49,83,214,.35)}',
+    '.go:hover{background:#2643b8}',
     '.go svg{width:20px;height:20px}',
-    'button:focus-visible{outline:3px solid #b9a8ff;outline-offset:2px}',
+    'button:focus-visible{outline:3px solid #9fb2f2;outline-offset:2px}',
     // Panel
     '.panel{margin-top:12px;background:#f6f7f9;border:1px solid #e6e8ee;border-radius:20px;box-shadow:0 12px 32px rgba(20,24,60,.10);overflow:hidden}',
     '.panel[hidden]{display:none}',
@@ -53,9 +53,9 @@
     'li .t{flex:1;min-width:0;overflow-wrap:anywhere}',
     'li.ask .t{color:' + ACCENT + ';font-weight:600}',
     'li.ask svg{color:' + ACCENT + '}',
-    'li.on{background:#f0edff}',
+    'li.on{background:#eaefff}',
     'li.on svg{color:' + ACCENT + '}',
-    '@media (hover:hover){li:hover{background:#f5f3ff}}',
+    '@media (hover:hover){li:hover{background:#f3f6ff}}',
     // Empty / error state
     '.state{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 24px 32px;overflow:hidden}',
     '.state::before{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 50% 68px,transparent 0 37px,#eceef3 37px 38px);-webkit-mask-image:radial-gradient(circle at 50% 68px,#000 10%,transparent 70%);mask-image:radial-gradient(circle at 50% 68px,#000 10%,transparent 70%)}',
@@ -76,11 +76,11 @@
     '.src{padding:4px 10px;border-radius:999px;background:#f0f1f5;color:#4a4f5e;font-size:13px}',
     '.more{margin-top:14px;padding-top:12px;border-top:1px solid #eef0f4;font-size:14px;color:#5b6070}',
     'a{color:' + ACCENT + '}',
-    'a:focus-visible{outline:3px solid #b9a8ff;outline-offset:2px;border-radius:4px}',
+    'a:focus-visible{outline:3px solid #9fb2f2;outline-offset:2px;border-radius:4px}',
     // Loading
     '.load{display:flex;align-items:center;gap:12px;padding:24px 20px;color:#5b6070;font-size:15px}',
     '.dots{display:flex;gap:5px}',
-    '.dots i{width:9px;height:9px;border-radius:50%;background:#c9bdfb;animation:p 1.2s infinite ease-in-out}',
+    '.dots i{width:9px;height:9px;border-radius:50%;background:#b9c6f5;animation:p 1.2s infinite ease-in-out}',
     '.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}',
     '@keyframes p{0%,80%,100%{opacity:.35;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}',
     // Footer
