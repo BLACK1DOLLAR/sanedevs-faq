@@ -1,0 +1,20 @@
+{
+  "name": "sanedevs-faq",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "ingest": "node --env-file=.env ingest.js",
+    "start": "node --env-file=.env server.js",
+    "eval": "node --env-file=.env eval/run.js",
+    "test": "node test/offline.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5"
+  }
+}

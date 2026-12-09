@@ -1,0 +1,2 @@
+# Keep LF everywhere so kb/sanedevs.md hashes the same on Windows and on Render (see server.js checkKbHash).
+* text=auto eol=lf
