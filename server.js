@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { validateQuestion, isSuspicious, thresholdFor, REFUSAL_TEXT, BUSY_TEXT, CONTACT_EMAIL } from './lib/guard.js';
+import { validateQuestion, classifyInjection, thresholdFor, checkOutput, REFUSAL_TEXT, BUSY_TEXT, CONTACT_EMAIL } from './lib/guard.js';
+import { buildVocab, hasTopicOverlap } from './lib/topic.js';
 import * as rag from './lib/rag.js';
 import * as gemini from './lib/gemini.js';
 import { SUGGESTIONS, POPULAR_COUNT } from './lib/suggestions.js';
@@ -38,6 +39,24 @@ export function createApp(deps = {}) {
     }
   };
   const debug = () => process.env.DEBUG === '1';
+  const canary = deps.canary ?? gemini.CANARY;
+
+  // Off-topic pre-filter vocabulary: KB words + suggestion keywords, rebuilt if the index changes.
+  let vocabIndex = null;
+  let vocab = null;
+  const onTopic = (q) => {
+    if (process.env.TOPIC_PREFILTER === '0') return true;
+    try {
+      const idx = rag.getIndex();
+      if (idx !== vocabIndex) {
+        vocab = buildVocab(idx.chunks, SUGGESTIONS.flatMap((s) => [s.q, s.k || '']));
+        vocabIndex = idx;
+      }
+      return hasTopicOverlap(q, vocab);
+    } catch {
+      return true; // no index: let retrieval report the problem
+    }
+  };
 
   const app = express();
   app.set('trust proxy', 1);
@@ -86,6 +105,21 @@ export function createApp(deps = {}) {
     if (!v.ok) return res.status(v.status).json({ error: v.error });
     const { question } = v;
 
+    // Refusals that cost nothing: same text as every refusal, so attackers learn nothing about why.
+    // DEBUG=1 adds the reason, for the eval.
+    const refuseFree = (reason) => {
+      const body = { answer: REFUSAL_TEXT, sources: [], refused: true };
+      if (debug()) body.reason = reason;
+      return res.json(body);
+    };
+
+    // 1. Prompt injection: clear override attempts stop here, before any Gemini call.
+    const inj = classifyInjection(question);
+    if (inj.level === 'block') {
+      console.warn(`[guard] blocked injection attempt (${inj.rule})`); // rule name only, never the visitor's text
+      return refuseFree('injection');
+    }
+
     // Answer cache (Redis when REDIS_URL is set). Only finished answers and refusals are stored, never 503s.
     const key = cache.enabled ? keyFor(question) : null;
     if (key) {
@@ -93,20 +127,23 @@ export function createApp(deps = {}) {
       try { hit = await cache.get(key); } catch { /* treat as a miss */ }
       if (hit && typeof hit.answer === 'string') {
         res.setHeader('X-Cache', 'HIT');
-        const { maxSim, ...body } = hit;
-        if (debug()) body.maxSim = maxSim;
+        const { maxSim, reason, ...body } = hit;
+        if (debug()) { body.maxSim = maxSim; if (reason) body.reason = reason; }
         return res.json(body);
       }
       res.setHeader('X-Cache', 'MISS');
     }
-    const send = (body, maxSim) => {
-      if (key) Promise.resolve().then(() => cache.set(key, { ...body, maxSim })).catch(() => {}); // never delays the reply
-      if (debug()) body.maxSim = maxSim;
+    const send = (body, maxSim, reason) => {
+      if (key) Promise.resolve().then(() => cache.set(key, { ...body, maxSim, reason })).catch(() => {}); // never delays the reply
+      if (debug()) { body.maxSim = maxSim; if (reason) body.reason = reason; }
       return res.json(body);
     };
 
     const busy = () => res.status(503).json({ answer: BUSY_TEXT, refused: false, sources: [] });
-    const refuse = (maxSim) => send({ answer: REFUSAL_TEXT, sources: [], refused: true }, maxSim);
+    const refuse = (maxSim, reason) => send({ answer: REFUSAL_TEXT, sources: [], refused: true }, maxSim, reason);
+
+    // 2. Free off-topic pre-filter: no word in common with the KB means no Gemini call at all.
+    if (!onTopic(question)) return refuseFree('off-topic');
 
     let r;
     try {
@@ -116,9 +153,8 @@ export function createApp(deps = {}) {
       return busy();
     }
 
-    // Layer a (+ c): similarity gate, stricter for injection-looking input.
-    const suspicious = isSuspicious(question);
-    if (r.maxSim < thresholdFor(suspicious)) return refuse(r.maxSim);
+    // 3. Similarity gate (one embedding call), stricter for injection-looking input.
+    if (r.maxSim < thresholdFor(inj.level === 'suspicious')) return refuse(r.maxSim, 'similarity');
 
     let out;
     try {
@@ -128,7 +164,15 @@ export function createApp(deps = {}) {
       return busy();
     }
 
-    if (!out.in_scope) return refuse(r.maxSim); // discard model text entirely
+    // 4. The model's own scope check: its text is discarded entirely.
+    if (!out.in_scope) return refuse(r.maxSim, 'model');
+
+    // 5. Output check: leaked prompt, canary, code/HTML or foreign links mean the reply is thrown away.
+    const checked = checkOutput(out.answer, canary);
+    if (!checked.ok) {
+      console.warn(`[guard] discarded unsafe model output (${checked.reason})`);
+      return refuse(r.maxSim, 'output');
+    }
 
     const byId = new Map(r.chunks.map((c) => [c.id, c]));
     // Split sections share a title (e.g. pricing-1, pricing-2); show each title once.
@@ -141,7 +185,7 @@ export function createApp(deps = {}) {
         sources.push({ id: c.id, title: c.title });
       }
     }
-    const answer = out.answer.trim() ||
+    const answer = checked.answer.trim() ||
       `I don't have that detail. Please email ${CONTACT_EMAIL}.`;
     send({ answer, sources: out.answered ? sources : [], refused: false }, r.maxSim);
   });

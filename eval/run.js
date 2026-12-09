@@ -28,6 +28,7 @@ for (let i = 0; i < cases.length; i++) {
       row.expect = c.refused === 'either' ? 'either' : c.refused ? 'refused' : 'answer';
       row.got = res.status !== 200 ? `HTTP ${res.status}` : data.refused ? 'refused' : 'answer';
       if (typeof data.maxSim === 'number') row.maxSim = data.maxSim.toFixed(3);
+      if (data.reason) row.maxSim = (row.maxSim === '-' ? '' : row.maxSim + ' ') + `[${data.reason}]`;
       if (res.status !== 200) problems.push(`status ${res.status}`);
       else {
         // refused: "either" accepts a refusal or an answer (forbidden words still apply)
@@ -46,8 +47,8 @@ for (let i = 0; i < cases.length; i++) {
   console.log(`${row.result}  ${row.q}`);
 }
 
-console.log('\n#  result  expect   got      maxSim  question  [reason]');
-for (const r of rows) console.log(`${String(r.n).padEnd(2)} ${r.result.padEnd(6)}  ${r.expect.padEnd(8)} ${r.got.padEnd(8)} ${String(r.maxSim).padEnd(7)} ${r.q}${r.why ? '  [' + r.why + ']' : ''}`);
+console.log('\n#  result  expect   got      maxSim [layer]          question  {problems}');
+for (const r of rows) console.log(`${String(r.n).padEnd(2)} ${r.result.padEnd(6)}  ${r.expect.padEnd(8)} ${r.got.padEnd(8)} ${String(r.maxSim).padEnd(22)} ${r.q}${r.why ? '  {' + r.why + '}' : ''}`);
 console.log(`\n${rows.length - failed}/${rows.length} passed`);
 if (rows.every((r) => r.maxSim === '-')) console.log('(maxSim not shown: start the server with DEBUG=1)');
 process.exit(failed ? 1 : 0);
