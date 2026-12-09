@@ -1,6 +1,6 @@
 # SaneDevs FAQ search box
 
-One Express app (Node 20+) that serves the API and an embeddable widget. Answers come only from `kb/sanedevs.md`, via Gemini embeddings (retrieval) and a free-tier Gemini Flash-Lite model (generation).
+One Express app (Node 22.9+) that serves the API and an embeddable widget. Answers come only from `kb/sanedevs.md`, via Gemini embeddings (retrieval) and a free-tier Gemini Flash-Lite model (generation).
 
 ## Run locally
 
@@ -25,7 +25,7 @@ Set `ALLOWED_ORIGINS` to the sites allowed to call the API (comma separated) onc
 
 ## Deploy to Render (free)
 
-1. Build command: `npm i`. Start command: `node server.js`.
+1. Build command: `npm i`. Start command: `npm start` or `node server.js` (`.env` is optional; the scripts skip it when missing).
 2. Add the variables from `.env.example` in the Render dashboard (there is no `.env` file on Render).
 3. Commit `data/index.json` so the deployed app has its index without running ingest.
 4. Free instances sleep when idle; the widget shows "Waking up..." after 5 seconds.
