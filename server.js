@@ -8,15 +8,35 @@ import { validateQuestion, isSuspicious, thresholdFor, REFUSAL_TEXT, BUSY_TEXT, 
 import * as rag from './lib/rag.js';
 import * as gemini from './lib/gemini.js';
 import { SUGGESTIONS, POPULAR_COUNT } from './lib/suggestions.js';
+import { cacheFromEnv, cacheKey } from './lib/cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/** "sanedevs.com, https://www.sanedevs.com/" -> ["https://sanedevs.com", "https://www.sanedevs.com"]. Bare domains mean https. */
+export function parseOrigins(raw) {
+  return (raw || '*').split(',').map((s) => s.trim().toLowerCase().replace(/\/+$/, '')).filter(Boolean)
+    .map((s) => (s === '*' || s.includes('://') ? s : `https://${s}`));
+}
+
 /**
- * deps allow injecting fakes in tests: { retrieve(q) -> {chunks,maxSim}, generate(q, chunks) -> obj }
+ * deps allow injecting fakes in tests: { retrieve(q) -> {chunks,maxSim}, generate(q, chunks) -> obj, cache: {get,set} }
  */
 export function createApp(deps = {}) {
   const retrieve = deps.retrieve ?? ((q) => rag.retrieve(q));
   const generate = deps.generate ?? gemini.generate;
+  const cache = deps.cache ?? cacheFromEnv();
+  // Everything that changes an answer goes into the key, so a KB edit or model switch never serves stale text.
+  const keyFor = (question) => {
+    try {
+      return cacheKey(question, {
+        kbHash: rag.getIndex().kbHash,
+        model: process.env.GEN_MODEL || 'gemini-3.1-flash-lite',
+        minSim: thresholdFor(false),
+      });
+    } catch {
+      return null; // no index loaded: skip caching
+    }
+  };
   const debug = () => process.env.DEBUG === '1';
 
   const app = express();
@@ -24,12 +44,12 @@ export function createApp(deps = {}) {
 
   // CORS
   app.use((req, res, next) => {
-    const allowed = (process.env.ALLOWED_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean);
+    const allowed = parseOrigins(process.env.ALLOWED_ORIGINS);
     const origin = req.headers.origin;
     if (allowed.includes('*')) res.setHeader('Access-Control-Allow-Origin', '*');
-    else if (origin && allowed.includes(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
+    else {
       res.setHeader('Vary', 'Origin');
+      if (origin && allowed.includes(origin.toLowerCase())) res.setHeader('Access-Control-Allow-Origin', origin);
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -66,12 +86,27 @@ export function createApp(deps = {}) {
     if (!v.ok) return res.status(v.status).json({ error: v.error });
     const { question } = v;
 
-    const busy = () => res.status(503).json({ answer: BUSY_TEXT, refused: false, sources: [] });
-    const refuse = (maxSim) => {
-      const body = { answer: REFUSAL_TEXT, sources: [], refused: true };
+    // Answer cache (Redis when REDIS_URL is set). Only finished answers and refusals are stored, never 503s.
+    const key = cache.enabled ? keyFor(question) : null;
+    if (key) {
+      let hit = null;
+      try { hit = await cache.get(key); } catch { /* treat as a miss */ }
+      if (hit && typeof hit.answer === 'string') {
+        res.setHeader('X-Cache', 'HIT');
+        const { maxSim, ...body } = hit;
+        if (debug()) body.maxSim = maxSim;
+        return res.json(body);
+      }
+      res.setHeader('X-Cache', 'MISS');
+    }
+    const send = (body, maxSim) => {
+      if (key) Promise.resolve().then(() => cache.set(key, { ...body, maxSim })).catch(() => {}); // never delays the reply
       if (debug()) body.maxSim = maxSim;
       return res.json(body);
     };
+
+    const busy = () => res.status(503).json({ answer: BUSY_TEXT, refused: false, sources: [] });
+    const refuse = (maxSim) => send({ answer: REFUSAL_TEXT, sources: [], refused: true }, maxSim);
 
     let r;
     try {
@@ -108,9 +143,7 @@ export function createApp(deps = {}) {
     }
     const answer = out.answer.trim() ||
       `I don't have that detail. Please email ${CONTACT_EMAIL}.`;
-    const body = { answer, sources: out.answered ? sources : [], refused: false };
-    if (debug()) body.maxSim = r.maxSim;
-    res.json(body);
+    send({ answer, sources: out.answered ? sources : [], refused: false }, r.maxSim);
   });
 
   // JSON error handler (bad JSON, payload too large)

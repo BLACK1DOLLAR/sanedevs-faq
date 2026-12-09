@@ -123,6 +123,60 @@ await t('rate limit: 429 JSON after 10/min', async () => {
   assert.deepEqual(codes.slice(0, 10), Array(10).fill(200)); assert.deepEqual(codes.slice(10), [429, 429]);
   assert.match(last.headers.get('content-type'), /json/); assert.equal((await last.json()).refused, false);
 });
+await t('CORS: bare domains mean https, other origins get no allow header', async () => {
+  const { parseOrigins } = await import('../server.js');
+  assert.deepEqual(parseOrigins('sanedevs.com, https://www.sanedevs.com/'), ['https://sanedevs.com', 'https://www.sanedevs.com']);
+  process.env.ALLOWED_ORIGINS = 'sanedevs.com';
+  const s = createApp({ retrieve: (q) => rag.retrieve(q, fakeEmbed), generate: genImpl, cache: (await import('../lib/cache.js')).noCache }).listen(0);
+  const u = `http://127.0.0.1:${s.address().port}/health`;
+  const ok = await fetch(u, { headers: { Origin: 'https://sanedevs.com' } });
+  const bad = await fetch(u, { headers: { Origin: 'https://evil.example' } });
+  const pre = await fetch(u.replace('/health', '/api/ask'), { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
+  s.close(); delete process.env.ALLOWED_ORIGINS;
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://sanedevs.com');
+  assert.equal(bad.headers.get('access-control-allow-origin'), null);
+  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+});
+await t('answer cache: repeat question skips retrieval and generation; 503s are not cached', async () => {
+  const { memoryCache } = await import('../lib/cache.js');
+  const cache = memoryCache();
+  let retrieves = 0, gens = 0, fail = true;
+  const app2 = createApp({
+    cache,
+    retrieve: (q) => { retrieves++; return rag.retrieve(q, fakeEmbed); },
+    generate: async () => { gens++; if (fail) { const e = new Error('busy'); throw e; } return { in_scope: true, answered: true, answer: 'Fixed price.', used_ids: ['pricing'] }; },
+  });
+  const s = app2.listen(0); const u = `http://127.0.0.1:${s.address().port}/api/ask`;
+  const ask = (q) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+  const r0 = await ask('what does it cost'); assert.equal(r0.status, 503); assert.equal(cache.size(), 0);
+  fail = false;
+  const r1 = await ask('what does it cost'); assert.equal(r1.headers.get('x-cache'), 'MISS');
+  await new Promise((r) => setTimeout(r, 10)); // let the background set finish
+  const g = gens, rt = retrieves;
+  const r2 = await ask('  What does it COST  '); const j2 = await r2.json();
+  assert.equal(r2.headers.get('x-cache'), 'HIT'); assert.equal(j2.answer, 'Fixed price.');
+  assert.deepEqual(j2.sources, [{ id: 'pricing', title: 'Pricing' }]);
+  assert.equal(gens, g); assert.equal(retrieves, rt);
+  // refusals are cached too
+  await ask('weather today'); await new Promise((r) => setTimeout(r, 10));
+  const r3 = await ask('weather today'); assert.equal(r3.headers.get('x-cache'), 'HIT'); assert.equal((await r3.json()).refused, true);
+  s.close();
+});
+await t('answer cache: a broken cache never breaks answering', async () => {
+  const broken = { enabled: true, get: async () => { throw new Error('down'); }, set: () => { throw new Error('down'); } };
+  const s = createApp({ cache: broken, retrieve: (q) => rag.retrieve(q, fakeEmbed), generate: async () => ({ in_scope: true, answered: true, answer: 'ok', used_ids: [] }) }).listen(0);
+  const r = await fetch(`http://127.0.0.1:${s.address().port}/api/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: 'how much does it cost' }) });
+  s.close();
+  assert.equal(r.status, 200); assert.equal((await r.json()).answer, 'ok');
+});
+await t('cache key changes with KB hash, model and threshold', async () => {
+  const { cacheKey } = await import('../lib/cache.js');
+  const a = cacheKey('Hi  there', { kbHash: 'abc', model: 'm1', minSim: 0.6 });
+  assert.equal(a, cacheKey(' hi there ', { kbHash: 'abc', model: 'm1', minSim: 0.6 }));
+  assert.notEqual(a, cacheKey('hi there', { kbHash: 'abd', model: 'm1', minSim: 0.6 }));
+  assert.notEqual(a, cacheKey('hi there', { kbHash: 'abc', model: 'm2', minSim: 0.6 }));
+  assert.notEqual(a, cacheKey('hi there', { kbHash: 'abc', model: 'm1', minSim: 0.65 }));
+});
 await t('widget.js parses (vm.Script) and contains no innerHTML sinks', async () => {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'widget.js'), 'utf8');
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src));

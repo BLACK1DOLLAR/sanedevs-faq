@@ -21,7 +21,15 @@ Embed on any page:
 
 If you change `CONTACT_EMAIL`, add the same address to the embed tag as `data-email="..."` so the widget's links match.
 
-Set `ALLOWED_ORIGINS` to the sites allowed to call the API (comma separated) once deployed; `*` is for development.
+Set `ALLOWED_ORIGINS` to the sites allowed to call the API (comma separated) once deployed; `*` is for development. Bare domains mean https, so `sanedevs.com,www.sanedevs.com` works. This stops other websites' browsers from using the API; it does not stop scripts calling it directly (the rate limits handle that).
+
+## Answer cache (Redis, optional)
+
+Set `REDIS_URL` to cache finished answers and refusals. A repeated question (ignoring case and spacing) then skips both Gemini calls and returns `X-Cache: HIT`. Entries expire after `CACHE_TTL_SECONDS` (default 7 days). The key includes the knowledge base hash, `GEN_MODEL` and `MIN_SIM`, so re-ingesting or retuning never serves stale answers. 503 "busy" replies are never cached.
+
+Without `REDIS_URL`, or if Redis goes down, the app answers normally and logs one warning.
+
+On Render: create a Key Value instance (free tier, same region as the web service), copy its internal connection URL (`redis://red-...:6379`) into the web service's `REDIS_URL`, and redeploy.
 
 ## Deploy to Render (free)
 
